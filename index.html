@@ -56,6 +56,9 @@ label{font-size:15px;color:var(--mute)}
 #stmt table{width:100%;border-collapse:collapse;margin-top:14px}
 #stmt th,#stmt td{border:1px solid #bbb;padding:5px 8px;text-align:right;font-size:17px}
 #stmt th{background:#e8ecf0}
+.rt{width:100%;border-collapse:collapse;background:#fff;font-size:15px}
+.rt th,.rt td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;white-space:nowrap}
+.rt th{background:#e8ecf0}
 .hide{display:none!important}
 </style>
 </head>
@@ -144,6 +147,7 @@ function licStrip() {
 
 function render() {
   const bal = balances();
+  if (view === 'report') return renderReport();
   if (view) {
     const c = customers.find(x => x.id === view);
     if (!c) { view = null; return render(); }
@@ -163,6 +167,7 @@ function render() {
       <div class="tile"><small>باقی والے مالک</small><b>${owing}</b></div>
       <div class="tile"><small>اس مہینے وصولی</small><b class="ok">${fmt(got)}</b> ${CUR}</div>
     </div>
+    <div class="acts"><button class="btn l" data-report="month">ماہانہ رپورٹ</button><button class="btn l" data-report="list">مالکان کی فہرست</button></div>
     <input id="q" placeholder="مالک کا نام یا گاڑی نمبر تلاش کریں" value="${esc(search)}">
     ${list.map(c => { const b = bal[c.id]||0; return `
       <div class="row ${b > 0 ? 'd' : ''}" data-open="${c.id}">
@@ -195,7 +200,7 @@ function renderDetail(c, b) {
 }
 
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-open],[data-back],[data-entry],[data-del],[data-delc],[data-wa],[data-pdf]');
+  const t = ev.target.closest('[data-open],[data-back],[data-entry],[data-del],[data-delc],[data-wa],[data-pdf],[data-report],[data-rmode],[data-rpdf]');
   if (!t) return;
   const c = customers.find(x => x.id === view);
   if (t.dataset.open) { view = t.dataset.open; window.scrollTo(0,0); render(); }
@@ -209,6 +214,9 @@ document.addEventListener('click', async ev => {
       await deleteDoc(doc(db, CC, id));
     }
   }
+  else if (t.dataset.report) { rmode = t.dataset.report; view = 'report'; window.scrollTo(0,0); render(); }
+  else if (t.dataset.rmode) { rmode = t.dataset.rmode; render(); }
+  else if ('rpdf' in t.dataset) await reportPdf(t);
   else if ('wa' in t.dataset) whatsapp(c);
   else if ('pdf' in t.dataset) { t.textContent = 'بن رہی ہے…'; await makePdf(c); t.textContent = 'PDF بھیجیں'; }
 });
@@ -256,20 +264,71 @@ function whatsapp(c) {
   window.open(`https://wa.me/${p}?text=${encodeURIComponent(msg)}`, '_blank');
 }
 
-async function makePdf(c) {
-  const list = entries.filter(e => e.customerId === c.id)
-    .sort((x, y) => (x.date||'').localeCompare(y.date||'') || ((x.createdAt?.seconds)||0) - ((y.createdAt?.seconds)||0));
-  let run = 0;
-  const rows = list.map(e => { run += e.type === 'udhaar' ? e.amount : -e.amount;
-    return `<tr><td>${dfmt(e.date)}</td><td>${esc(e.note || (e.type === 'udhaar' ? 'اُدھار' : 'وصولی'))}</td><td>${e.type === 'udhaar' ? fmt(e.amount) : ''}</td><td>${e.type === 'payment' ? fmt(e.amount) : ''}</td><td>${fmt(run)}</td></tr>`; }).join('');
-  $('#stmt').innerHTML = `<div class="lh"><img src="${LOGO}" style="width:110px;height:110px;object-fit:contain"><h1>${CO.ar}</h1><div class="en">${CO.en}</div>
-      <div class="ct">${CO.addr}<br><span dir="ltr">${CO.tel}</span> · <span dir="ltr">${CO.phone}</span> · <span dir="ltr">${CO.email}</span><br><span dir="ltr">${CO.web}</span></div></div>
-    <h2 style="margin:0 0 6px">کھاتے کی تفصیل</h2>
-    <div>گاڑی مالک: <b>${esc(c.name)}</b>${c.phone ? ' · ' + esc(c.phone) : ''}</div>
-    ${c.vehicle ? `<div>گاڑی نمبر: <b dir="ltr">${esc(c.vehicle)}</b></div>` : ''}
-    <div>تاریخ: ${dfmt(today())}</div>
-    <table><tr><th>تاریخ</th><th>تفصیل</th><th>اُدھار</th><th>وصولی</th><th>باقی</th></tr>${rows}</table>
-    <h3 style="margin-top:18px">کل باقی رقم: ${fmt(run)} ${CUR}</h3>`;
+let rmode = 'month', rmonth = today().slice(0,7);
+
+const LH = () => `<div class="lh"><img src="${LOGO}" style="width:110px;height:110px;object-fit:contain"><h1>${CO.ar}</h1><div class="en">${CO.en}</div><div class="ct">${CO.addr}<br><span dir="ltr">${CO.tel}</span> · <span dir="ltr">${CO.phone}</span> · <span dir="ltr">${CO.email}</span><br><span dir="ltr">${CO.web}</span></div></div>`;
+
+function reportData() {
+  const bal = balances();
+  if (rmode === 'list') {
+    const rows = customers.map(c => ({ c, b: bal[c.id] || 0 })).sort((a, b) => b.b - a.b);
+    const total = rows.reduce((a, r) => a + Math.max(r.b, 0), 0);
+    return {
+      title: 'گاڑی مالکان کی فہرست', sub: 'تاریخ: ' + dfmt(today()),
+      head: ['گاڑی مالک', 'گاڑی نمبر', 'فون', 'باقی رقم'],
+      body: rows.map(r => `<tr><td>${esc(r.c.name)}</td><td dir="ltr">${esc(r.c.vehicle || '')}</td><td dir="ltr">${esc(r.c.phone || '')}</td><td>${r.b > 0 ? fmt(r.b) : r.b < 0 ? 'پیشگی ' + fmt(-r.b) : 'صاف'}</td></tr>`).join(''),
+      foot: `<tr style="font-weight:700"><td colspan="3">کل باقی رقم</td><td>${fmt(total)}</td></tr>`,
+      tiles: [['کل مالکان', customers.length], ['باقی والے', rows.filter(r => r.b > 0).length], ['کل باقی', fmt(total) + ' ' + CUR]],
+      fname: 'مالکان-فہرست-' + today()
+    };
+  }
+  const start = rmonth + '-01';
+  const rows = customers.map(c => {
+    let o = 0, u = 0, p = 0;
+    entries.filter(e => e.customerId === c.id).forEach(e => {
+      const d = e.date || '';
+      if (d < start) o += e.type === 'udhaar' ? e.amount : -e.amount;
+      else if (d.startsWith(rmonth)) { if (e.type === 'udhaar') u += e.amount; else p += e.amount; }
+    });
+    return { c, o, u, p, x: o + u - p };
+  }).filter(r => r.o || r.u || r.p || r.x).sort((a, b) => b.x - a.x);
+  const s = k => rows.reduce((a, r) => a + r[k], 0);
+  return {
+    title: 'ماہانہ رپورٹ', sub: 'مہینہ: ' + rmonth.split('-').reverse().join('/'),
+    head: ['گاڑی مالک', 'گاڑی نمبر', 'شروع کا باقی', 'اُدھار', 'وصولی', 'آخر کا باقی'],
+    body: rows.map(r => `<tr><td>${esc(r.c.name)}</td><td dir="ltr">${esc(r.c.vehicle || '')}</td><td>${fmt(r.o)}</td><td>${r.u ? fmt(r.u) : ''}</td><td>${r.p ? fmt(r.p) : ''}</td><td><b>${fmt(r.x)}</b></td></tr>`).join('') || '<tr><td colspan="6">اس مہینے کوئی اندراج نہیں۔</td></tr>',
+    foot: `<tr style="font-weight:700"><td colspan="2">میزان</td><td>${fmt(s('o'))}</td><td>${fmt(s('u'))}</td><td>${fmt(s('p'))}</td><td>${fmt(s('x'))}</td></tr>`,
+    tiles: [['اُدھار', fmt(s('u')) + ' ' + CUR], ['وصولی', fmt(s('p')) + ' ' + CUR], ['آخر کا باقی', fmt(s('x')) + ' ' + CUR]],
+    fname: 'ماہانہ-رپورٹ-' + rmonth
+  };
+}
+
+function renderReport() {
+  $('#addCust').classList.add('hide');
+  const r = reportData();
+  $('#main').innerHTML = `
+    <button class="btn l" style="margin-top:6px" data-back>← واپس</button>
+    <div class="acts" style="margin-top:12px">
+      <button class="btn ${rmode === 'month' ? '' : 'l'}" data-rmode="month">ماہانہ رپورٹ</button>
+      <button class="btn ${rmode === 'list' ? '' : 'l'}" data-rmode="list">مالکان کی فہرست</button>
+    </div>
+    ${rmode === 'month' ? `<label>مہینہ چنیں</label><input id="rm" type="month" value="${rmonth}" dir="ltr">` : ''}
+    <div class="tiles" style="grid-template-columns:repeat(3,1fr)">${r.tiles.map(t => `<div class="tile"><small>${t[0]}</small><b style="font-size:18px">${t[1]}</b></div>`).join('')}</div>
+    <div style="overflow-x:auto"><table class="rt"><tr>${r.head.map(x => `<th>${x}</th>`).join('')}</tr>${r.body}${r.foot}</table></div>
+    <button class="btn" style="width:100%;margin-top:14px" data-rpdf>PDF بنائیں / بھیجیں</button>`;
+  const rm = $('#rm');
+  if (rm) rm.onchange = () => { rmonth = rm.value || rmonth; render(); };
+}
+
+async function reportPdf(btn) {
+  const r = reportData();
+  btn.textContent = 'بن رہی ہے…';
+  $('#stmt').innerHTML = LH() + `<h2 style="margin:0 0 4px">${r.title}</h2><div>${r.sub}</div><table><tr>${r.head.map(x => `<th>${x}</th>`).join('')}</tr>${r.body}${r.foot}</table>`;
+  await toPdf(r.fname);
+  btn.textContent = 'PDF بنائیں / بھیجیں';
+}
+
+async function toPdf(name) {
   await document.fonts.ready;
   const canvas = await html2canvas($('#stmt'), { scale: 2, backgroundColor: '#fff' });
   const pdf = new window.jspdf.jsPDF('p', 'mm', 'a4');
@@ -277,11 +336,27 @@ async function makePdf(c) {
   let y = 0, left = imgH;
   pdf.addImage(img, 'JPEG', 0, 0, W, imgH); left -= H;
   while (left > 0) { y -= H; pdf.addPage(); pdf.addImage(img, 'JPEG', 0, y, W, imgH); left -= H; }
-  const file = new File([pdf.output('blob')], `${c.name}.pdf`, { type: 'application/pdf' });
+  const file = new File([pdf.output('blob')], `${name}.pdf`, { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: c.name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
-  pdf.save(`${c.name}.pdf`);
+  pdf.save(`${name}.pdf`);
+}
+
+async function makePdf(c) {
+  const list = entries.filter(e => e.customerId === c.id)
+    .sort((x, y) => (x.date||'').localeCompare(y.date||'') || ((x.createdAt?.seconds)||0) - ((y.createdAt?.seconds)||0));
+  let run = 0;
+  const rows = list.map(e => { run += e.type === 'udhaar' ? e.amount : -e.amount;
+    return `<tr><td>${dfmt(e.date)}</td><td>${esc(e.note || (e.type === 'udhaar' ? 'اُدھار' : 'وصولی'))}</td><td>${e.type === 'udhaar' ? fmt(e.amount) : ''}</td><td>${e.type === 'payment' ? fmt(e.amount) : ''}</td><td>${fmt(run)}</td></tr>`; }).join('');
+  $('#stmt').innerHTML = `${LH()}
+    <h2 style="margin:0 0 6px">کھاتے کی تفصیل</h2>
+    <div>گاڑی مالک: <b>${esc(c.name)}</b>${c.phone ? ' · ' + esc(c.phone) : ''}</div>
+    ${c.vehicle ? `<div>گاڑی نمبر: <b dir="ltr">${esc(c.vehicle)}</b></div>` : ''}
+    <div>تاریخ: ${dfmt(today())}</div>
+    <table><tr><th>تاریخ</th><th>تفصیل</th><th>اُدھار</th><th>وصولی</th><th>باقی</th></tr>${rows}</table>
+    <h3 style="margin-top:18px">کل باقی رقم: ${fmt(run)} ${CUR}</h3>`;
+  await toPdf(c.name);
 }
 </script>
 </body>
