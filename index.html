@@ -214,7 +214,7 @@ function whatsapp(c) {
   const b = balances()[c.id] || 0;
   let p = (c.phone || '').replace(/\D/g, '');
   if (!p) return alert('اس گاہک کا فون نمبر درج نہیں۔');
-  if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '92' + p.slice(1);
+  if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '971' + p.slice(1);
   const msg = `السلام علیکم ${c.name} صاحب،\nآپ کے ذمے ${fmt(b)} روپے باقی ہیں۔ برائے مہربانی جلد ادائیگی فرما دیں۔ شکریہ۔`;
   window.open(`https://wa.me/${p}?text=${encodeURIComponent(msg)}`, '_blank');
 }
