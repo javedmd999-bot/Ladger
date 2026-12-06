@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>کھاتا</title>
+<title>محمد اسلم لقطر السيارات — کھاتا</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -13,11 +13,16 @@
 body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Naskh Arabic','Segoe UI',Tahoma,sans-serif;font-size:18px;line-height:1.7;padding-bottom:100px}
 button,input{font:inherit}
 .wrap{max-width:720px;margin:0 auto;padding:14px}
-.top{background:var(--asph);color:#fff;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top,0px));display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
+.top{background:var(--asph);color:#fff;padding:8px 16px;padding-top:calc(8px + env(safe-area-inset-top,0px));display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
 .top::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:4px;background:repeating-linear-gradient(90deg,var(--amber) 0 22px,transparent 22px 40px)}
-.top h1{margin:0;font-size:22px}
 .top button{background:none;border:1px solid #fff6;color:#fff;border-radius:8px;padding:2px 12px}
-.hero{background:var(--asph);color:#fff;border-radius:16px;padding:16px 20px;margin:18px 0 10px}
+.brand{display:flex;gap:10px;align-items:center}
+.logo{width:42px;height:42px;flex:none;border-radius:50%;background:var(--amber);color:#111;display:grid;place-items:center;font-weight:700;font-size:22px;border:2px solid #fff}
+.brand b{display:block;line-height:1.3;font-size:18px}
+.brand small{display:block;opacity:.7;font-size:10.5px;letter-spacing:.8px;direction:ltr;text-align:right;line-height:1.3}
+.lic{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 12px;background:#fff;border:1px dashed #aab3bb;border-radius:12px;padding:6px 14px;margin-top:18px;font-size:15px;color:var(--mute)}
+.lic b{color:var(--ink)}.lic .warn{color:var(--red);font-weight:700}
+.hero{background:var(--asph);color:#fff;border-radius:16px;padding:16px 20px;margin:12px 0 10px}
 .hero small{opacity:.7;display:block}
 .hero b{font-size:44px;color:var(--amber);font-weight:700;line-height:1.3}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
@@ -41,8 +46,13 @@ dialog{border:0;border-radius:16px;width:min(92vw,420px);padding:18px}
 dialog::backdrop{background:#0006}
 label{font-size:15px;color:var(--mute)}
 .msg{color:var(--red);min-height:26px}
-#login{max-width:380px;margin:12vh auto;padding:20px}
+#login{max-width:380px;margin:9vh auto;padding:20px;text-align:center}
+#login .logo{margin:0 auto 8px;width:64px;height:64px;font-size:34px;background:var(--amber)}
+#login label{display:block;text-align:right}
 #stmt{position:fixed;left:-9999px;top:0;width:720px;background:#fff;color:#111;padding:36px;direction:rtl;font-family:'Noto Naskh Arabic',Tahoma,sans-serif;font-size:19px}
+#stmt .lh{text-align:center;border-bottom:4px solid #f5b301;padding-bottom:10px;margin-bottom:14px}
+#stmt .lh h1{margin:0;font-size:30px}#stmt .lh .en{direction:ltr;letter-spacing:2px;font:700 14px Arial,sans-serif}
+#stmt .lh .ct{font-size:14px;color:#444;direction:rtl}
 #stmt table{width:100%;border-collapse:collapse;margin-top:14px}
 #stmt th,#stmt td{border:1px solid #bbb;padding:5px 8px;text-align:right;font-size:17px}
 #stmt th{background:#e8ecf0}
@@ -52,7 +62,9 @@ label{font-size:15px;color:var(--mute)}
 <body>
 
 <div id="login" class="hide">
-  <h1>کھاتا</h1>
+  <div class="logo">م</div>
+  <h2 style="margin:0">محمد اسلم لقطر السيارات</h2>
+  <div dir="ltr" style="font:700 12px Arial;letter-spacing:2px;color:var(--mute);margin-bottom:18px">MUHAMMAD ASLAM CARS TOWING</div>
   <label>ای میل</label><input id="em" type="email" dir="ltr" autocomplete="username">
   <label>پاس ورڈ</label><input id="pw" type="password" dir="ltr" autocomplete="current-password">
   <div class="msg" id="lmsg"></div>
@@ -60,7 +72,10 @@ label{font-size:15px;color:var(--mute)}
 </div>
 
 <div id="app" class="hide">
-  <div class="top"><h1>کھاتا</h1><button id="out">باہر نکلیں</button></div>
+  <div class="top">
+    <div class="brand"><div class="logo">م</div><div><b>محمد اسلم لقطر السيارات</b><small>MUHAMMAD ASLAM CARS TOWING</small></div></div>
+    <button id="out">باہر نکلیں</button>
+  </div>
   <div class="wrap" id="main"></div>
   <button class="btn fab" id="addCust">+ نیا گاڑی مالک</button>
 </div>
@@ -83,6 +98,8 @@ const firebaseConfig = {
 };
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const CC = 'ledger_customers', EC = 'ledger_entries', CUR = 'درہم';
+const CO = { ar:'محمد اسلم لقطر السيارات', en:'MUHAMMAD ASLAM CARS TOWING', lic:'985258', exp:'2027-09-24',
+  phone:'+971 55 963 4999', email:'Fleet.ajm@gmail.com', addr:'ديرة - القرهود، مكتب رقم 104 (F-A50)' };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -116,6 +133,12 @@ onAuthStateChanged(auth, user => {
 
 const balances = () => { const b = {}; entries.forEach(e => b[e.customerId] = (b[e.customerId]||0) + (e.type === 'udhaar' ? e.amount : -e.amount)); return b; };
 
+function licStrip() {
+  const d = Math.ceil((new Date(CO.exp) - new Date(today())) / 864e5);
+  const st = d < 0 ? `<span class="warn">میعاد ختم ہو چکی</span>` : d <= 60 ? `<span class="warn">${d} دن باقی — تجدید کریں</span>` : `${d} دن باقی`;
+  return `<div class="lic"><span>لائسنس نمبر <b dir="ltr">${CO.lic}</b></span><span>میعاد <b dir="ltr">${dfmt(CO.exp)}</b> · ${st}</span></div>`;
+}
+
 function render() {
   const bal = balances();
   if (view) {
@@ -131,7 +154,7 @@ function render() {
   const list = customers
     .filter(c => ((c.name||'') + ' ' + (c.vehicle||'') + ' ' + (c.phone||'')).toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => (bal[b.id]||0) - (bal[a.id]||0));
-  $('#main').innerHTML = `
+  $('#main').innerHTML = licStrip() + `
     <div class="hero"><small>کل باقی رقم</small><b>${fmt(total)}</b> ${CUR}</div>
     <div class="tiles">
       <div class="tile"><small>باقی والے مالک</small><b>${owing}</b></div>
@@ -152,7 +175,7 @@ function renderDetail(c, b) {
   const list = entries.filter(e => e.customerId === c.id)
     .sort((x, y) => (y.date||'').localeCompare(x.date||'') || ((y.createdAt?.seconds)||0) - ((x.createdAt?.seconds)||0));
   $('#main').innerHTML = `
-    <button class="btn l" data-back>← واپس</button>
+    <button class="btn l" style="margin-top:6px" data-back>← واپس</button>
     <div class="hero"><b style="font-size:26px;color:#fff">${esc(c.name)}</b> ${plate(c.vehicle)}
       <div dir="ltr" style="text-align:right;opacity:.7">${esc(c.phone||'')}</div>
       <small style="margin-top:8px">باقی رقم</small><span class="big">${fmt(Math.abs(b))}</span> ${CUR} ${b < 0 ? '(پیشگی)' : ''}</div>
@@ -226,7 +249,7 @@ function whatsapp(c) {
   let p = (c.phone || '').replace(/\D/g, '');
   if (!p) return alert('اس گاڑی مالک کا فون نمبر درج نہیں۔');
   if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '971' + p.slice(1);
-  const msg = `السلام علیکم ${c.name} صاحب،\n${c.vehicle ? 'گاڑی نمبر ' + c.vehicle + ' کے حساب میں' : 'آپ کے ذمے'} ${fmt(b)} ${CUR} باقی ہیں۔ برائے مہربانی جلد ادائیگی فرما دیں۔ شکریہ۔`;
+  const msg = `السلام علیکم ${c.name} صاحب،\n${c.vehicle ? 'گاڑی نمبر ' + c.vehicle + ' کے حساب میں' : 'آپ کے ذمے'} ${fmt(b)} ${CUR} باقی ہیں۔ برائے مہربانی جلد ادائیگی فرما دیں۔ شکریہ۔\n— ${CO.ar}\n${CO.phone}`;
   window.open(`https://wa.me/${p}?text=${encodeURIComponent(msg)}`, '_blank');
 }
 
@@ -236,7 +259,9 @@ async function makePdf(c) {
   let run = 0;
   const rows = list.map(e => { run += e.type === 'udhaar' ? e.amount : -e.amount;
     return `<tr><td>${dfmt(e.date)}</td><td>${esc(e.note || (e.type === 'udhaar' ? 'اُدھار' : 'وصولی'))}</td><td>${e.type === 'udhaar' ? fmt(e.amount) : ''}</td><td>${e.type === 'payment' ? fmt(e.amount) : ''}</td><td>${fmt(run)}</td></tr>`; }).join('');
-  $('#stmt').innerHTML = `<h2 style="margin:0">کھاتے کی تفصیل</h2>
+  $('#stmt').innerHTML = `<div class="lh"><h1>${CO.ar}</h1><div class="en">${CO.en}</div>
+      <div class="ct">${CO.addr}<br><span dir="ltr">${CO.phone}</span> · <span dir="ltr">${CO.email}</span> · لائسنس نمبر <span dir="ltr">${CO.lic}</span></div></div>
+    <h2 style="margin:0 0 6px">کھاتے کی تفصیل</h2>
     <div>گاڑی مالک: <b>${esc(c.name)}</b>${c.phone ? ' · ' + esc(c.phone) : ''}</div>
     ${c.vehicle ? `<div>گاڑی نمبر: <b dir="ltr">${esc(c.vehicle)}</b></div>` : ''}
     <div>تاریخ: ${dfmt(today())}</div>
