@@ -59,6 +59,12 @@ label{font-size:15px;color:var(--mute)}
 .rt{width:100%;border-collapse:collapse;background:#fff;font-size:15px}
 .rt th,.rt td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;white-space:nowrap}
 .rt th{background:#e8ecf0}
+select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;margin:4px 0 10px;font:inherit}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.tag{display:inline-block;border-radius:6px;padding:0 8px;font-size:13px;background:#e8ecf0}
+.tag.r{background:#fbe3e0;color:var(--red)}
+#stmt table.inv th,#stmt table.inv td{font-size:14px;padding:4px 5px}
 .hide{display:none!important}
 </style>
 </head>
@@ -89,7 +95,7 @@ label{font-size:15px;color:var(--mute)}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, addDoc, deleteDoc, updateDoc, setDoc, runTransaction, doc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCfxiw2C7HUNVqLgq03MU2ymdZ9ecwFXaY",
@@ -166,13 +172,13 @@ let CO = COMPANIES[coId];
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const fmt = n => Math.round(n).toLocaleString('en-US');
+const fmt = n => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const dfmt = s => (s || '').split('-').reverse().join('/');
 const num = s => parseFloat(String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,،\s]/g,''));
 const plate = v => v ? `<span class="plate">${esc(v)}</span>` : '';
 
-let allCustomers = [], allEntries = [], customers = [], entries = [], view = null, search = '', unsubs = [];
+let allCustomers = [], allEntries = [], allInvoices = [], allBuys = [], settings = {}, rulesErr = false, sub = null, customers = [], entries = [], view = null, search = '', unsubs = [];
 
 function applyBrand() {
   CO = COMPANIES[coId];
@@ -222,6 +228,14 @@ onAuthStateChanged(auth, user => {
     const err = () => { $('#main').innerHTML = '<p class="msg">ڈیٹا نہیں کھل رہا۔ Firestore کے رولز چیک کریں۔</p>'; };
     unsubs.push(onSnapshot(collection(db, CC), s => { allCustomers = s.docs.map(d => ({id:d.id, ...d.data()})); applyCo(); render(); }, err));
     unsubs.push(onSnapshot(collection(db, EC), s => { allEntries = s.docs.map(d => ({id:d.id, ...d.data()})); applyCo(); render(); }, err));
+    const rerr = () => { rulesErr = true; render(); };
+    unsubs.push(onSnapshot(collection(db, 'ledger_invoices'), s => { allInvoices = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, rerr));
+    unsubs.push(onSnapshot(collection(db, 'ledger_purchases'), s => { allBuys = s.docs.map(d => ({id:d.id, ...d.data()})); render(); }, rerr));
+    unsubs.push(onSnapshot(collection(db, 'ledger_settings'), s => {
+      const o = { no: {} };
+      s.docs.forEach(d => { if (d.id === 'tax') o.tax = d.data(); else if (d.id === 'fleet') o.fleet = d.data(); else if (d.id.startsWith('no-')) o.no[d.id] = d.data().n || 0; });
+      settings = o; render();
+    }, rerr));
   } else {
     if (user) signOut(auth);
     $('#app').classList.add('hide'); $('#login').classList.remove('hide');
@@ -239,6 +253,7 @@ function licStrip() {
 function render() {
   const bal = balances();
   if (view === 'report') return renderReport();
+  if (VIEWS[view]) return VIEWS[view]();
   if (view) {
     const c = customers.find(x => x.id === view);
     if (!c) { view = null; return render(); }
@@ -252,13 +267,14 @@ function render() {
   const list = customers
     .filter(c => ((c.name||'') + ' ' + (c.vehicle||'') + ' ' + (c.phone||'')).toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => (bal[b.id]||0) - (bal[a.id]||0));
-  $('#main').innerHTML = licStrip() + `
+  $('#main').innerHTML = licStrip() + (rulesErr ? '<p class="msg">ٹیکس والی نئی خصوصیات کے لیے Firestore کے رولز اپڈیٹ کریں۔</p>' : '') + `
     <div class="hero"><small>کل باقی رقم</small><b>${fmt(total)}</b> ${CUR}</div>
     <div class="tiles">
       <div class="tile"><small>باقی والے مالک</small><b>${owing}</b></div>
       <div class="tile"><small>اس مہینے وصولی</small><b class="ok">${fmt(got)}</b> ${CUR}</div>
     </div>
     <div class="acts"><button class="btn l" data-report="month">ماہانہ رپورٹ</button><button class="btn l" data-report="list">مالکان کی فہرست</button></div>
+    <div class="acts"><button class="btn g" data-act="go" data-id="inv-new">+ نئی انوائس</button><button class="btn l" data-act="go" data-id="invs">انوائسیں</button><button class="btn l" data-act="go" data-id="buys">خریداری کے بل</button><button class="btn l" data-act="go" data-id="vat">ویٹ رپورٹ</button><button class="btn l" style="grid-column:1/-1" data-act="go" data-id="settings">سیٹنگ (ٹیکس نمبر، گاڑیاں)</button></div>
     <input id="q" placeholder="مالک کا نام یا گاڑی نمبر تلاش کریں" value="${esc(search)}">
     ${list.map(c => { const b = bal[c.id]||0; return `
       <div class="row ${b > 0 ? 'd' : ''}" data-open="${c.id}">
@@ -274,7 +290,7 @@ function renderDetail(c, b) {
   const list = entries.filter(e => e.customerId === c.id)
     .sort((x, y) => (y.date||'').localeCompare(x.date||'') || ((y.createdAt?.seconds)||0) - ((x.createdAt?.seconds)||0));
   $('#main').innerHTML = `
-    <button class="btn l" style="margin-top:6px" data-back>← واپس</button>
+    <div style="display:flex;justify-content:space-between;margin-top:6px"><button class="btn l" data-back>← واپس</button><button class="btn l" data-act="editcust">ترمیم</button></div>
     <div class="hero"><b style="font-size:26px;color:#fff">${esc(c.name)}</b> ${plate(c.vehicle)}
       <div dir="ltr" style="text-align:right;opacity:.7">${esc(c.phone||'')}</div>
       <small style="margin-top:8px">باقی رقم</small><span class="big">${fmt(Math.abs(b))}</span> ${CUR} ${b < 0 ? '(پیشگی)' : ''}</div>
@@ -312,25 +328,10 @@ document.addEventListener('click', async ev => {
   else if ('wa' in t.dataset) whatsapp(c);
   else if ('pdf' in t.dataset) { t.textContent = 'بن رہی ہے…'; await makePdf(c); t.textContent = 'PDF بھیجیں'; }
 });
-$('#addCust').onclick = () => customerForm();
+$('#addCust').onclick = () => custForm();
 
 const dlg = $('#dlg');
 const closeDlg = () => dlg.close();
-function customerForm() {
-  $('#dlgBody').innerHTML = `<h3 style="margin-top:0">نیا گاڑی مالک</h3>
-    <label>گاڑی مالک کا نام</label><input id="f1">
-    <label>گاڑی نمبر</label><input id="f4" dir="ltr" placeholder="A 12345" style="text-transform:uppercase">
-    <label>فون نمبر (واٹس ایپ کے لیے)</label><input id="f2" type="tel" dir="ltr" placeholder="0501234567">
-    <div class="msg" id="fm"></div>
-    <div class="acts"><button class="btn" id="ok">محفوظ کریں</button><button class="btn l" id="no">منسوخ</button></div>`;
-  dlg.showModal(); $('#no').onclick = closeDlg;
-  $('#ok').onclick = async () => {
-    const name = $('#f1').value.trim();
-    if (!name) return $('#fm').textContent = 'گاڑی مالک کا نام لکھیں۔';
-    await addDoc(collection(db, CC), { companyId: coId, name, vehicle: $('#f4').value.trim().toUpperCase(), phone: $('#f2').value.trim(), createdAt: serverTimestamp() });
-    closeDlg();
-  };
-}
 function entryForm(type, c) {
   $('#dlgBody').innerHTML = `<h3 style="margin-top:0">${type === 'udhaar' ? 'اُدھار' : 'وصولی'} — ${esc(c.name)}</h3>
     <label>رقم (${CUR})</label><input id="f1" inputmode="decimal" dir="ltr">
@@ -356,9 +357,439 @@ function whatsapp(c) {
   window.open(`https://wa.me/${p}?text=${encodeURIComponent(msg)}`, '_blank');
 }
 
+// ---------- ٹیکس، انوائس اور خریداری ----------
+const CODE = { dubai: 'DXB', sharjah: 'SHJ', uaq: 'UAQ', ajman: 'AJM' };
+const GROUPS = {
+  A: { label: 'دبئی + ام القیوین', cos: ['dubai', 'uaq'] },
+  B: { label: 'شارجہ', cos: ['sharjah'] },
+  C: { label: 'عجمان', cos: ['ajman'] }
+};
+const SUPPLIERS = [
+  { n: 'ایمارات', trn: '100293326300003' },
+  { n: 'ای نوک', trn: '100221692500003' },
+  { n: 'ایڈنوک', trn: '' },
+  { n: 'لوکل ایجنسی', trn: '' }
+];
+const QL = ['', 'جنوری – مارچ', 'اپریل – جون', 'جولائی – ستمبر', 'اکتوبر – دسمبر'];
+const groupOf = co => Object.keys(GROUPS).find(g => GROUPS[g].cos.includes(co));
+const trnOf = co => (settings.tax || {})[groupOf(co)] || '';
+const r2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const m2 = n => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const hideFab = () => $('#addCust').classList.add('hide');
+const warn = () => rulesErr ? '<p class="msg">ٹیکس والی نئی خصوصیات کے لیے Firestore کے رولز اپڈیٹ کریں۔</p>' : '';
+const norm = s => String(s || '').replace(/[\s-]/g, '').toUpperCase();
+const coOfVehicle = v => { const n = norm(v); if (!n) return null; const f = settings.fleet || {}; return Object.keys(f).find(co => Array.isArray(f[co]) && f[co].some(x => norm(x) === n)) || null; };
+const VIEWS = { 'inv-new': renderInvForm, invs: renderInvs, inv: renderInvView, buys: renderBuys, vat: renderVat, settings: renderSettings };
+const _now = new Date();
+let vq = { g: 'A', y: _now.getFullYear(), q: Math.floor(_now.getMonth() / 3) + 1 };
+
+function calcLine(price, disc, mode) {
+  const p = Number(price) || 0, d = Number(disc) || 0, base = Math.max(p - d, 0);
+  if (mode === 'incl') { const vat = r2(base * 5 / 105); return { net: r2(base - vat), vat, total: r2(base) }; }
+  const vat = r2(base * 0.05);
+  return { net: r2(base), vat, total: r2(base + vat) };
+}
+
+function waUrl(phone, msg) {
+  let p = (phone || '').replace(/\D/g, '');
+  if (!p) return null;
+  if (p.startsWith('00')) p = p.slice(2); else if (p.startsWith('0')) p = '971' + p.slice(1);
+  return `https://wa.me/${p}?text=${encodeURIComponent(msg)}`;
+}
+
+async function nextNo(co, year) {
+  const ref = doc(db, 'ledger_settings', `no-${CODE[co]}-${year}`);
+  const n = await runTransaction(db, async tx => {
+    const s = await tx.get(ref);
+    const cur = s.exists() ? (s.data().n || 0) : 0;
+    tx.set(ref, { n: cur + 1 });
+    return cur + 1;
+  });
+  return { n, number: `MACT-${CODE[co]}-${year}-${String(n).padStart(4, '0')}` };
+}
+
+// ----- گاڑی مالک: نیا / ترمیم -----
+function custForm(c) {
+  const e = !!c;
+  $('#dlgBody').innerHTML = `<h3 style="margin-top:0">${e ? 'گاڑی مالک میں ترمیم' : 'نیا گاڑی مالک'}</h3>
+    <label>گاڑی مالک کا نام</label><input id="f1" value="${esc(c?.name)}">
+    <label>گاڑی نمبر</label><input id="f4" dir="ltr" value="${esc(c?.vehicle)}" style="text-transform:uppercase">
+    <label>فون نمبر (واٹس ایپ کے لیے)</label><input id="f2" type="tel" dir="ltr" value="${esc(c?.phone)}" placeholder="0501234567">
+    <label>ٹیکس نمبر (اگر ویٹ میں رجسٹرڈ ہو)</label><input id="f5" dir="ltr" inputmode="numeric" value="${esc(c?.trn)}">
+    <label>پتہ (اختیاری)</label><input id="f6" value="${esc(c?.addr)}">
+    <div class="msg" id="fm"></div>
+    <div class="acts"><button class="btn" id="ok">محفوظ کریں</button><button class="btn l" id="no">منسوخ</button></div>`;
+  dlg.showModal(); $('#no').onclick = closeDlg;
+  $('#ok').onclick = async () => {
+    const name = $('#f1').value.trim();
+    if (!name) return $('#fm').textContent = 'گاڑی مالک کا نام لکھیں۔';
+    const data = { name, vehicle: $('#f4').value.trim().toUpperCase(), phone: $('#f2').value.trim(), trn: $('#f5').value.replace(/\s/g, ''), addr: $('#f6').value.trim() };
+    if (e) await updateDoc(doc(db, CC, c.id), data);
+    else await addDoc(collection(db, CC), { companyId: coId, ...data, createdAt: serverTimestamp() });
+    closeDlg();
+  };
+}
+
+// ----- انوائس فارم -----
+const lineHtml = first => `<div class="lcard">
+  <div style="display:flex;justify-content:space-between"><b>ٹرپ</b>${first ? '' : '<a data-act="delline" style="color:var(--red);cursor:pointer">حذف</a>'}</div>
+  <label>تفصیل</label><input class="l-d" value="گاڑی ٹوئنگ">
+  <div class="g2"><div><label>کہاں سے اٹھائی</label><input class="l-p"></div><div><label>کہاں چھوڑی</label><input class="l-o"></div></div>
+  <div class="g2"><div><label>گاڑی نمبر</label><input class="l-v" dir="ltr" style="text-transform:uppercase"></div><div><label>قیمت (درہم)</label><input class="l-pr" inputmode="decimal" dir="ltr"></div></div>
+  <div class="g2"><div><label>رعایت (درہم)</label><input class="l-di" inputmode="decimal" dir="ltr"></div><div style="padding-top:28px">لائن کل: <b class="l-t">0.00</b></div></div></div>`;
+
+function addLine() {
+  if (document.querySelectorAll('#lines .lcard').length >= 6) return alert('ایک انوائس میں زیادہ سے زیادہ 6 لائنیں۔');
+  $('#lines').insertAdjacentHTML('beforeend', lineHtml(false));
+}
+
+function recalcInv() {
+  const mode = $('#im')?.value || 'excl'; let n = 0, v = 0, t = 0;
+  document.querySelectorAll('#lines .lcard').forEach(c => {
+    const r = calcLine(num(c.querySelector('.l-pr').value), num(c.querySelector('.l-di').value), mode);
+    c.querySelector('.l-t').textContent = m2(r.total); n += r.net; v += r.vat; t += r.total;
+  });
+  const box = $('#itot'); if (box) box.innerHTML = `<small>خالص ${m2(n)} + ویٹ ${m2(v)}</small><span class="big">${m2(t)}</span> ${CUR}`;
+}
+
+function renderInvForm() {
+  hideFab();
+  if ($('#invform')) return;
+  const owners = customers.slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  $('#main').innerHTML = warn() + `
+    <button class="btn l" style="margin-top:6px" data-back>← واپس</button>
+    <h3 style="margin:12px 0 4px">نئی ٹیکس انوائس — ${CO.short}</h3>
+    ${trnOf(coId) ? '' : '<p class="msg">اس کمپنی کا ٹیکس نمبر سیٹنگ میں نہیں ڈالا۔ پہلے سیٹنگ میں ڈالیں۔</p>'}
+    <div id="invform">
+      <label>گاڑی مالک</label>
+      <select id="ic"><option value="" disabled selected>چنیں</option><option value="walk">— عام گاہک (نام لکھیں) —</option>${owners.map(c => `<option value="${c.id}">${esc(c.name)}${c.vehicle ? ' — ' + esc(c.vehicle) : ''}</option>`).join('')}</select>
+      <div id="iw" class="hide"><label>گاہک کا نام</label><input id="iwn">
+        <div class="g2"><div><label>فون</label><input id="iwp" dir="ltr"></div><div><label>ٹیکس نمبر (اگر ہو)</label><input id="iwt" dir="ltr"></div></div></div>
+      <div class="g2"><div><label>تاریخ</label><input id="idt" type="date" value="${today()}" dir="ltr"></div>
+        <div><label>ادائیگی</label><select id="ip"><option value="credit">اُدھار</option><option value="cash">نقد</option></select></div></div>
+      <label>قیمت لکھنے کا طریقہ</label>
+      <select id="im"><option value="excl">قیمت بغیر ویٹ (ویٹ اوپر سے لگے)</option><option value="incl">قیمت ویٹ سمیت</option></select>
+      <div id="lines">${lineHtml(true)}</div>
+      <button class="btn l" style="width:100%" data-act="addline">+ ایک اور ٹرپ</button>
+      <label style="display:block;margin-top:10px">نوٹ (اختیاری)</label><input id="inote">
+      <div class="hero" id="itot"></div>
+      <button class="btn g" style="width:100%" data-act="saveinv">انوائس محفوظ کریں</button>
+    </div>`;
+  recalcInv();
+}
+
+async function saveInv(btn) {
+  if (!trnOf(coId)) return alert('پہلے سیٹنگ میں اس کمپنی کا ٹیکس نمبر ڈالیں۔');
+  const cid = $('#ic').value;
+  if (!cid) return alert('گاڑی مالک چنیں۔');
+  const cust = cid === 'walk' ? null : customers.find(c => c.id === cid);
+  const name = cust ? cust.name : $('#iwn').value.trim();
+  if (!name) return alert('گاہک کا نام لکھیں۔');
+  const pay = $('#ip').value, mode = $('#im').value;
+  if (!cust && pay === 'credit') return alert('عام گاہک کی انوائس صرف نقد ہو سکتی ہے۔');
+  const lines = [];
+  document.querySelectorAll('#lines .lcard').forEach(c => {
+    const price = num(c.querySelector('.l-pr').value), disc = num(c.querySelector('.l-di').value) || 0;
+    if (!(price > 0)) return;
+    lines.push({ desc: c.querySelector('.l-d').value.trim(), pickup: c.querySelector('.l-p').value.trim(), drop: c.querySelector('.l-o').value.trim(),
+      vehicle: c.querySelector('.l-v').value.trim().toUpperCase(), price, disc, ...calcLine(price, disc, mode) });
+  });
+  if (!lines.length) return alert('کم از کم ایک لائن میں قیمت لکھیں۔');
+  const date = $('#idt').value || today(), year = Number(date.slice(0, 4));
+  const S = k => r2(lines.reduce((s, l) => s + l[k], 0));
+  btn.disabled = true; btn.textContent = 'محفوظ ہو رہی ہے…';
+  try {
+    const { n, number } = await nextNo(coId, year);
+    const totals = { net: S('net'), vat: S('vat'), total: S('total') };
+    const ref = await addDoc(collection(db, 'ledger_invoices'), {
+      companyId: coId, number, seq: n, year, date, customerId: cust ? cust.id : null, customerName: name,
+      customerTrn: cust ? (cust.trn || '') : $('#iwt').value.replace(/\s/g, ''), customerPhone: cust ? (cust.phone || '') : $('#iwp').value.trim(),
+      customerAddr: cust ? (cust.addr || '') : '', trn: trnOf(coId), pay, mode, lines, totals, note: $('#inote').value.trim(), void: false, createdAt: serverTimestamp()
+    });
+    if (pay === 'credit' && cust) await addDoc(collection(db, EC), { customerId: cust.id, type: 'udhaar', amount: totals.total, date, note: 'انوائس ' + number, invoiceId: ref.id, createdAt: serverTimestamp() });
+    sub = ref.id; view = 'inv'; window.scrollTo(0, 0); render();
+  } catch (e) {
+    alert('انوائس محفوظ نہیں ہو سکی: ' + e.message);
+    btn.disabled = false; btn.textContent = 'انوائس محفوظ کریں';
+  }
+}
+
+// ----- انوائسوں کی فہرست اور تفصیل -----
+const myInv = () => allInvoices.filter(i => i.companyId === coId).sort((a, b) => (b.year || 0) - (a.year || 0) || (b.seq || 0) - (a.seq || 0));
+
+function renderInvs() {
+  hideFab();
+  const list = myInv();
+  $('#main').innerHTML = warn() + `
+    <button class="btn l" style="margin-top:6px" data-back>← واپس</button>
+    <h3 style="margin:12px 0 4px">انوائسیں — ${CO.short}</h3>
+    <button class="btn g" style="width:100%;margin-bottom:8px" data-act="go" data-id="inv-new">+ نئی انوائس</button>
+    ${list.slice(0, 200).map(i => `<div class="row ${i.void ? 'd' : ''}" data-act="inv" data-id="${i.id}">
+      <div><b dir="ltr" style="display:inline-block">${esc(i.number)}</b>${i.void ? ' <span class="tag r">منسوخ</span>' : ''}<small>${esc(i.customerName)} · ${dfmt(i.date)} · ${i.pay === 'cash' ? 'نقد' : 'اُدھار'}</small></div>
+      <div class="${i.void ? '' : 'ok'}"><b>${m2(i.totals.total)}</b></div></div>`).join('') || '<p style="color:var(--mute)">ابھی کوئی انوائس نہیں۔</p>'}`;
+}
+
+function renderInvView() {
+  hideFab();
+  const i = allInvoices.find(x => x.id === sub);
+  if (!i) { $('#main').innerHTML = '<button class="btn l" style="margin-top:6px" data-back>← واپس</button><p>انوائس لوڈ ہو رہی ہے…</p>'; return; }
+  const co = COMPANIES[i.companyId] || CO, t = i.totals;
+  $('#main').innerHTML = `
+    <button class="btn l" style="margin-top:6px" data-act="go" data-id="invs">← انوائسیں</button>
+    <div class="hero"><small>${co.short} · ٹیکس انوائس</small><b style="font-size:24px;color:#fff" dir="ltr">${esc(i.number)}</b>${i.void ? ' <span class="tag r">منسوخ</span>' : ''}
+      <div>${esc(i.customerName)} · ${dfmt(i.date)} · ${i.pay === 'cash' ? 'نقد' : 'اُدھار'}</div>
+      <small style="margin-top:8px">کل رقم (ویٹ سمیت)</small><span class="big">${m2(t.total)}</span> ${CUR}</div>
+    <div style="overflow-x:auto"><table class="rt"><tr><th>تفصیل</th><th>سے</th><th>تک</th><th>گاڑی</th><th>خالص</th><th>ویٹ</th><th>کل</th></tr>
+      ${i.lines.map(l => `<tr><td>${esc(l.desc)}</td><td>${esc(l.pickup)}</td><td>${esc(l.drop)}</td><td dir="ltr">${esc(l.vehicle)}</td><td>${m2(l.net)}</td><td>${m2(l.vat)}</td><td>${m2(l.total)}</td></tr>`).join('')}</table></div>
+    <p>خالص ${m2(t.net)} + ویٹ ${m2(t.vat)} = <b>${m2(t.total)}</b> ${CUR}</p>
+    <div class="acts"><button class="btn" data-act="invpdf">PDF بھیجیں</button><button class="btn w" data-act="invwa">واٹس ایپ</button></div>
+    ${i.void ? '' : '<p style="margin-top:24px"><a data-act="invvoid" style="color:var(--red);cursor:pointer;font-size:15px">یہ انوائس منسوخ کریں</a></p>'}`;
+}
+
+function invoiceHtml(i) {
+  const co = COMPANIES[i.companyId] || CO, t = i.totals;
+  const rows = i.lines.map((l, k) => `<tr><td>${k + 1}</td><td>${esc(l.desc)}</td><td>${esc(l.pickup)}</td><td>${esc(l.drop)}</td><td dir="ltr">${esc(l.vehicle)}</td><td>${m2(l.net)}</td><td>${m2(l.vat)}</td><td>${m2(l.total)}</td></tr>`).join('');
+  return LH(co) + `<h2 style="text-align:center;margin:4px 0 10px">ٹیکس انوائس — TAX INVOICE ${i.void ? '<span style="color:#c0392b">(منسوخ)</span>' : ''}</h2>
+    <div style="display:flex;justify-content:space-between;gap:14px;font-size:16px">
+      <div>انوائس نمبر: <b dir="ltr">${esc(i.number)}</b><br>تاریخ: ${dfmt(i.date)}<br>ٹیکس رجسٹریشن نمبر (TRN): <b dir="ltr">${esc(i.trn)}</b><br>ادائیگی: ${i.pay === 'cash' ? 'نقد' : 'اُدھار'}</div>
+      <div style="text-align:left;direction:rtl">گاہک: <b>${esc(i.customerName)}</b>${i.customerTrn ? `<br>گاہک کا TRN: <b dir="ltr">${esc(i.customerTrn)}</b>` : ''}${i.customerPhone ? `<br><span dir="ltr">${esc(i.customerPhone)}</span>` : ''}${i.customerAddr ? `<br>${esc(i.customerAddr)}` : ''}</div></div>
+    <table class="inv"><tr><th>#</th><th>تفصیل</th><th>کہاں سے</th><th>کہاں تک</th><th>گاڑی نمبر</th><th>خالص رقم</th><th>ویٹ 5%</th><th>کل</th></tr>${rows}</table>
+    <div style="margin-top:12px;font-size:17px">خالص رقم: <b>${m2(t.net)}</b> ${CUR}<br>ویٹ (5%): <b>${m2(t.vat)}</b> ${CUR}<br><span style="font-size:22px">کل رقم: <b>${m2(t.total)}</b> ${CUR}</span></div>
+    ${i.note ? `<div style="margin-top:8px;font-size:15px">نوٹ: ${esc(i.note)}</div>` : ''}`;
+}
+
+async function invPdf(i) { $('#stmt').innerHTML = invoiceHtml(i); await toPdf(i.number); }
+
+function invWa(i) {
+  const url = waUrl(i.customerPhone, `السلام علیکم ${i.customerName} صاحب،\nانوائس ${i.number}\nکل رقم ${m2(i.totals.total)} ${CUR} (ویٹ شامل)۔\n— ${(COMPANIES[i.companyId] || CO).ar}`);
+  if (!url) return alert('اس گاہک کا فون نمبر درج نہیں۔');
+  window.open(url, '_blank');
+}
+
+async function voidInv(i) {
+  if (!i || i.void) return;
+  if (!confirm('یہ انوائس منسوخ ہو جائے گی (نمبر باقی رہے گا) اور اس کا اُدھار کھاتے سے ہٹ جائے گا۔ پکا؟')) return;
+  await updateDoc(doc(db, 'ledger_invoices', i.id), { void: true });
+  for (const e of allEntries.filter(e => e.invoiceId === i.id)) await deleteDoc(doc(db, EC, e.id));
+}
+
+// ----- خریداری کے بل -----
+const isDup = p => allBuys.some(x => x.supplier === p.supplier && p.billNo && x.billNo === p.billNo && x.date === p.date);
+
+async function addBuy(p) {
+  const trn = (p.trn || '').replace(/\s/g, '');
+  const vat = Number.isFinite(p.vat) ? r2(p.vat) : r2(p.total * 5 / 105);
+  await addDoc(collection(db, 'ledger_purchases'), { companyId: p.companyId, supplier: p.supplier, supplierTrn: trn, hasTrn: !!trn, billNo: p.billNo || '',
+    date: p.date, vehicle: (p.vehicle || '').toUpperCase(), litres: Number(p.litres) || 0, total: r2(p.total), vat, net: r2(p.total - vat), createdAt: serverTimestamp() });
+}
+
+function renderBuys() {
+  hideFab();
+  const list = allBuys.filter(p => p.companyId === coId).sort((a, b) => (b.date || '').localeCompare(a.date || '') || ((b.createdAt?.seconds) || 0) - ((a.createdAt?.seconds) || 0));
+  const mo = today().slice(0, 7), inMo = list.filter(p => (p.date || '').startsWith(mo));
+  const tot = r2(inMo.reduce((s, p) => s + p.total, 0)), vatC = r2(inMo.filter(p => p.hasTrn).reduce((s, p) => s + p.vat, 0));
+  $('#main').innerHTML = warn() + `
+    <button class="btn l" style="margin-top:6px" data-back>← واپس</button>
+    <h3 style="margin:12px 0 4px">خریداری کے بل — ${CO.short}</h3>
+    <div class="tiles"><div class="tile"><small>اس مہینے کل خرچہ</small><b>${m2(tot)}</b></div><div class="tile"><small>واپس ہونے والا ویٹ</small><b class="ok">${m2(vatC)}</b></div></div>
+    <div class="acts"><button class="btn" data-act="newbuy">+ نیا بل</button><button class="btn l" data-act="pastebuy">فہرست پیسٹ کریں</button></div>
+    ${list.slice(0, 150).map(p => `<div class="row ${p.hasTrn ? '' : 'd'}" style="cursor:default"><div><b>${esc(p.supplier)}</b> <span style="color:var(--mute);font-size:14px">${esc(p.billNo)}</span> ${plate(p.vehicle)}<small>${dfmt(p.date)}${p.litres ? ' · ' + p.litres + ' لیٹر' : ''} · ${p.hasTrn ? 'ویٹ ' + m2(p.vat) : '<span class="tag r">ٹیکس انوائس نہیں — ویٹ نہیں گنا</span>'}</small></div><div><b>${m2(p.total)}</b> <a data-act="delbuy" data-id="${p.id}" style="color:var(--red);font-size:14px;cursor:pointer">حذف</a></div></div>`).join('') || '<p style="color:var(--mute)">ابھی کوئی بل نہیں۔</p>'}`;
+}
+
+function buyForm() {
+  const sel = SUPPLIERS.map((s, i) => `<option value="${i}">${s.n}</option>`).join('');
+  const cos = Object.values(COMPANIES).map(c => `<option value="${c.id}" ${c.id === coId ? 'selected' : ''}>${c.short}</option>`).join('');
+  $('#dlgBody').innerHTML = `<h3 style="margin-top:0">خریداری کا بل</h3>
+    <label>سپلائر</label><select id="bs">${sel}</select>
+    <label>سپلائر کا ٹیکس نمبر (بل پر ہو تو)</label><input id="bt" dir="ltr" inputmode="numeric" value="${SUPPLIERS[0].trn}">
+    <label>کمپنی</label><select id="bc">${cos}</select>
+    <div class="g2"><div><label>بل نمبر</label><input id="bno" dir="ltr"></div><div><label>تاریخ</label><input id="bd" type="date" value="${today()}" dir="ltr"></div></div>
+    <div class="g2"><div><label>گاڑی نمبر</label><input id="bv" dir="ltr"></div><div><label>لیٹر (اختیاری)</label><input id="bl" inputmode="decimal" dir="ltr"></div></div>
+    <div class="g2"><div><label>کل رقم (ویٹ سمیت)</label><input id="bT" inputmode="decimal" dir="ltr"></div><div><label>ویٹ</label><input id="bV" inputmode="decimal" dir="ltr"></div></div>
+    <div class="msg" id="fm"></div>
+    <div class="acts"><button class="btn" id="ok">محفوظ کریں</button><button class="btn l" id="no">منسوخ</button></div>`;
+  dlg.showModal(); $('#no').onclick = closeDlg;
+  let touched = false;
+  $('#bs').onchange = () => { $('#bt').value = SUPPLIERS[+$('#bs').value].trn; };
+  $('#bV').oninput = () => { touched = true; };
+  $('#bT').oninput = () => { if (!touched) { const t = num($('#bT').value); $('#bV').value = t > 0 ? r2(t * 5 / 105) : ''; } };
+  $('#bv').oninput = () => { const co = coOfVehicle($('#bv').value); if (co) $('#bc').value = co; };
+  $('#ok').onclick = async () => {
+    const total = num($('#bT').value), vat = num($('#bV').value);
+    if (!(total > 0)) return $('#fm').textContent = 'کل رقم لکھیں۔';
+    const trn = $('#bt').value.replace(/\s/g, '');
+    if (trn && !/^\d{15}$/.test(trn) && !confirm('ٹیکس نمبر 15 ہندسوں کا نہیں ہے۔ پھر بھی محفوظ کریں؟')) return;
+    const p = { companyId: $('#bc').value, supplier: SUPPLIERS[+$('#bs').value].n, trn, billNo: $('#bno').value.trim(), date: $('#bd').value || today(),
+      vehicle: $('#bv').value.trim(), litres: num($('#bl').value), total, vat: Number.isFinite(vat) ? vat : NaN };
+    if (isDup(p) && !confirm('یہی بل (سپلائر، نمبر اور تاریخ) پہلے درج ہے۔ پھر بھی ڈالیں؟')) return;
+    await addBuy(p); closeDlg();
+  };
+}
+
+function canonSupplier(s) {
+  const t = String(s || '').trim();
+  if (/emarat|ایمارات|امارات/i.test(t)) return 'ایمارات';
+  if (/enoc|ای نوک|اینوک/i.test(t)) return 'ای نوک';
+  if (/adnoc|ایڈنوک|ادنوک/i.test(t)) return 'ایڈنوک';
+  if (/local|لوکل/i.test(t)) return 'لوکل ایجنسی';
+  return t;
+}
+
+function parseBuys(txt) {
+  const rows = [], bad = [];
+  txt.split('\n').map(s => s.trim()).filter(Boolean).forEach(line => {
+    const [sup, trn, billNo, d, veh, lit, tot, vat] = line.split('|').map(s => s.trim());
+    let date = d || '';
+    if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}$/.test(date)) date = date.split(/[\/\-]/).reverse().map((x, i) => i ? x.padStart(2, '0') : x).join('-');
+    const total = num(tot);
+    if (!sup || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !(total > 0)) return bad.push(line);
+    rows.push({ companyId: coOfVehicle(veh) || coId, supplier: canonSupplier(sup), trn: trn || '', billNo: billNo || '', date, vehicle: veh || '', litres: num(lit) || 0, total, vat: vat ? num(vat) : NaN });
+  });
+  return { rows, bad };
+}
+
+function pasteForm() {
+  $('#dlgBody').innerHTML = `<h3 style="margin-top:0">بلوں کی فہرست پیسٹ کریں</h3>
+    <p style="font-size:14px;color:var(--mute);margin:0 0 6px">ہر بل ایک لائن میں، یوں:<br><span dir="ltr" style="display:block;text-align:left">supplier|trn|bill no|dd/mm/yyyy|vehicle|litres|total|vat</span>ویٹ خالی چھوڑیں تو خود نکلے گا۔ کمپنی گاڑی نمبر سے چنی جائے گی، ورنہ موجودہ کمپنی۔</p>
+    <textarea id="pt" rows="8" dir="ltr" placeholder="Emarat|100293326300003|202609017175041170920|01/09/2026|79519|27.91|120.01|5.71"></textarea>
+    <div class="msg" id="fm"></div>
+    <div class="acts"><button class="btn" id="ok">محفوظ کریں</button><button class="btn l" id="no">منسوخ</button></div>`;
+  dlg.showModal(); $('#no').onclick = closeDlg;
+  $('#ok').onclick = async () => {
+    const { rows, bad } = parseBuys($('#pt').value);
+    if (!rows.length) return $('#fm').textContent = 'کوئی درست لائن نہیں ملی۔';
+    $('#ok').disabled = true;
+    let dup = 0, ok = 0;
+    for (const p of rows) { if (isDup(p)) { dup++; continue; } await addBuy(p); ok++; }
+    closeDlg();
+    alert(`${ok} بل محفوظ ہوئے۔${dup ? ' ' + dup + ' پہلے سے موجود تھے، چھوڑ دیے۔' : ''}${bad.length ? ' ' + bad.length + ' لائنیں غلط تھیں:\n' + bad.slice(0, 3).join('\n') : ''}`);
+  };
+}
+
+// ----- سہ ماہی ویٹ رپورٹ -----
+function vatData(g, y, q) {
+  const p2 = n => String(n).padStart(2, '0');
+  const a = `${y}-${p2((q - 1) * 3 + 1)}-01`, b = `${y}-${p2(q * 3)}-31`;
+  const cos = GROUPS[g].cos, inR = d => (d || '') >= a && (d || '') <= b;
+  const inv = allInvoices.filter(i => cos.includes(i.companyId) && !i.void && inR(i.date));
+  const buy = allBuys.filter(p => cos.includes(p.companyId) && inR(p.date));
+  const S = (arr, f) => r2(arr.reduce((s, x) => s + (Number(f(x)) || 0), 0));
+  const claim = buy.filter(p => p.hasTrn), noTrn = buy.filter(p => !p.hasTrn);
+  const per = cos.map(co => { const l = inv.filter(i => i.companyId === co); return { co, n: l.length, net: S(l, i => i.totals.net), vat: S(l, i => i.totals.vat) }; });
+  const outVat = S(inv, i => i.totals.vat), inVat = S(claim, p => p.vat);
+  return { a, b, per, outN: inv.length, outNet: S(inv, i => i.totals.net), outVat, claimN: claim.length, inNet: S(claim, p => p.net), inVat,
+    noN: noTrn.length, noNet: S(noTrn, p => p.net), noVat: S(noTrn, p => p.vat), net: r2(outVat - inVat) };
+}
+
+function vatTables(d) {
+  return `<h4 style="margin:14px 0 4px">بِکری — وصول شدہ ویٹ</h4>
+    <table class="rt"><tr><th>کمپنی</th><th>انوائسیں</th><th>خالص رقم</th><th>ویٹ</th></tr>
+      ${d.per.map(x => `<tr><td>${COMPANIES[x.co].short}</td><td>${x.n}</td><td>${m2(x.net)}</td><td>${m2(x.vat)}</td></tr>`).join('')}
+      <tr style="font-weight:700"><td>میزان</td><td>${d.outN}</td><td>${m2(d.outNet)}</td><td>${m2(d.outVat)}</td></tr></table>
+    <h4 style="margin:14px 0 4px">خریداری — ادا شدہ ویٹ</h4>
+    <table class="rt"><tr><th>قسم</th><th>بل</th><th>خالص رقم</th><th>ویٹ</th></tr>
+      <tr><td>ٹیکس نمبر والے (واپس ہوگا)</td><td>${d.claimN}</td><td>${m2(d.inNet)}</td><td>${m2(d.inVat)}</td></tr>
+      <tr><td>بغیر ٹیکس نمبر (نہیں گنا)</td><td>${d.noN}</td><td>${m2(d.noNet)}</td><td>${m2(d.noVat)}</td></tr></table>
+    <h3 style="margin:14px 0 0">${d.net >= 0 ? 'خالص ویٹ قابلِ ادائیگی' : 'خالص ویٹ قابلِ واپسی'}: ${m2(Math.abs(d.net))} ${CUR}</h3>`;
+}
+
+function renderVat() {
+  hideFab();
+  const d = vatData(vq.g, vq.y, vq.q), trn = (settings.tax || {})[vq.g] || '';
+  $('#main').innerHTML = warn() + `
+    <button class="btn l" style="margin-top:6px" data-back>← واپس</button>
+    <h3 style="margin:12px 0 4px">سہ ماہی ویٹ رپورٹ</h3>
+    <div class="g2"><div><label>ٹیکس نمبر کا گروپ</label><select id="vg">${Object.entries(GROUPS).map(([g, v]) => `<option value="${g}" ${g === vq.g ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+      <div><label>سہ ماہی</label><select id="vqq">${[1, 2, 3, 4].map(q => `<option value="${q}" ${q === vq.q ? 'selected' : ''}>Q${q} — ${QL[q]}</option>`).join('')}</select></div></div>
+    <label>سال</label><input id="vy" type="number" value="${vq.y}" dir="ltr">
+    <p style="margin:0 0 8px">ٹیکس نمبر: <b dir="ltr">${esc(trn) || '— سیٹنگ میں ڈالیں'}</b></p>
+    <div class="tiles" style="grid-template-columns:repeat(3,1fr)">
+      <div class="tile"><small>وصول شدہ ویٹ</small><b style="font-size:18px">${m2(d.outVat)}</b></div>
+      <div class="tile"><small>ادا شدہ ویٹ</small><b style="font-size:18px">${m2(d.inVat)}</b></div>
+      <div class="tile"><small>${d.net >= 0 ? 'قابلِ ادائیگی' : 'قابلِ واپسی'}</small><b class="${d.net >= 0 ? 'owe' : 'ok'}" style="font-size:18px">${m2(Math.abs(d.net))}</b></div></div>
+    <div style="overflow-x:auto">${vatTables(d)}</div>
+    <button class="btn" style="width:100%;margin-top:14px" data-act="vatpdf">PDF بنائیں / بھیجیں</button>`;
+  ['vg', 'vqq', 'vy'].forEach(id => { $('#' + id).onchange = () => { vq = { g: $('#vg').value, q: +$('#vqq').value, y: +$('#vy').value || vq.y }; render(); }; });
+}
+
+async function vatPdf() {
+  const d = vatData(vq.g, vq.y, vq.q), co = COMPANIES[GROUPS[vq.g].cos[0]];
+  $('#stmt').innerHTML = LH(co) + `<h2 style="margin:0 0 6px">سہ ماہی ویٹ رپورٹ</h2>
+    <div>کمپنیاں: <b>${GROUPS[vq.g].cos.map(c => COMPANIES[c].short).join(' + ')}</b><br>ٹیکس نمبر: <b dir="ltr">${esc((settings.tax || {})[vq.g] || '—')}</b><br>مدت: Q${vq.q} ${vq.y} (${QL[vq.q]})</div>` + vatTables(d);
+  await toPdf(`ویٹ-${GROUPS[vq.g].cos.map(c => CODE[c]).join('-')}-${vq.y}-Q${vq.q}`);
+}
+
+// ----- سیٹنگ -----
+function renderSettings() {
+  hideFab();
+  const t = settings.tax || {}, f = settings.fleet || {}, yr = _now.getFullYear();
+  $('#main').innerHTML = warn() + `
+    <button class="btn l" style="margin-top:6px" data-back>← واپس</button>
+    <h3 style="margin:12px 0 4px">سیٹنگ</h3>
+    <h4 style="margin:10px 0 2px">ٹیکس رجسٹریشن نمبر (TRN)</h4>
+    ${Object.entries(GROUPS).map(([g, v]) => `<label>${v.label}</label><input class="st-trn" data-g="${g}" dir="ltr" inputmode="numeric" value="${esc(t[g])}">`).join('')}
+    <h4 style="margin:10px 0 2px">گاڑیوں کی فہرست (ہر لائن میں ایک گاڑی نمبر)</h4>
+    <p style="font-size:14px;color:var(--mute);margin:0 0 4px">خریداری کے بل میں گاڑی نمبر لکھنے پر کمپنی خود چنی جائے گی۔</p>
+    ${Object.values(COMPANIES).map(c => `<label>${c.short}</label><textarea class="st-fleet" data-co="${c.id}" rows="3" dir="ltr">${esc((f[c.id] || []).join('\n'))}</textarea>`).join('')}
+    <h4 style="margin:10px 0 2px">انوائس نمبر (${yr})</h4>
+    <p style="font-size:14px;color:var(--mute);margin:0 0 4px">آخری استعمال شدہ نمبر۔ 0 ہو تو اگلی انوائس 0001 بنے گی۔</p>
+    <div class="g2">${Object.values(COMPANIES).map(c => `<div><label>MACT-${CODE[c.id]}-${yr}</label><input class="st-no" data-co="${c.id}" inputmode="numeric" dir="ltr" value="${(settings.no || {})[`no-${CODE[c.id]}-${yr}`] ?? 0}"></div>`).join('')}</div>
+    <button class="btn g" style="width:100%;margin-top:12px" data-act="savesettings">محفوظ کریں</button>`;
+}
+
+async function saveSettings(btn) {
+  btn.disabled = true; btn.textContent = 'محفوظ ہو رہا ہے…';
+  try {
+    const tax = {}; document.querySelectorAll('.st-trn').forEach(i => { tax[i.dataset.g] = i.value.replace(/\s/g, ''); });
+    const bad = Object.entries(tax).filter(([, v]) => v && !/^\d{15}$/.test(v));
+    if (bad.length && !confirm('کوئی ٹیکس نمبر 15 ہندسوں کا نہیں ہے۔ پھر بھی محفوظ کریں؟')) throw new Error('منسوخ');
+    const fleet = {}; document.querySelectorAll('.st-fleet').forEach(t => { fleet[t.dataset.co] = t.value.split(/[\n,،]+/).map(s => s.trim()).filter(Boolean); });
+    await setDoc(doc(db, 'ledger_settings', 'tax'), tax);
+    await setDoc(doc(db, 'ledger_settings', 'fleet'), fleet);
+    const yr = _now.getFullYear();
+    for (const i of document.querySelectorAll('.st-no')) {
+      const key = `no-${CODE[i.dataset.co]}-${yr}`, n = Math.max(0, Math.floor(Number(i.value) || 0)), cur = (settings.no || {})[key] || 0;
+      if (n === cur) continue;
+      if (n < cur && !confirm(`${key}: نیا نمبر پرانے (${cur}) سے کم ہے، نمبر دہرائے جا سکتے ہیں۔ پھر بھی بدلیں؟`)) continue;
+      await setDoc(doc(db, 'ledger_settings', key), { n });
+    }
+    alert('محفوظ ہو گیا۔');
+  } catch (e) { if (e.message !== 'منسوخ') alert('محفوظ نہیں ہوا: ' + e.message); }
+  btn.disabled = false; btn.textContent = 'محفوظ کریں';
+}
+
+// ----- نئے بٹنوں کا ردعمل -----
+document.addEventListener('click', async ev => {
+  const t = ev.target.closest('[data-act]');
+  if (!t) return;
+  const a = t.dataset.act, id = t.dataset.id;
+  if (a === 'go') { view = id; window.scrollTo(0, 0); render(); }
+  else if (a === 'inv') { sub = id; view = 'inv'; window.scrollTo(0, 0); render(); }
+  else if (a === 'addline') addLine();
+  else if (a === 'delline') { t.closest('.lcard').remove(); recalcInv(); }
+  else if (a === 'saveinv') await saveInv(t);
+  else if (a === 'invpdf') { const i = allInvoices.find(x => x.id === sub); t.textContent = 'بن رہی ہے…'; await invPdf(i); t.textContent = 'PDF بھیجیں'; }
+  else if (a === 'invwa') invWa(allInvoices.find(x => x.id === sub));
+  else if (a === 'invvoid') await voidInv(allInvoices.find(x => x.id === sub));
+  else if (a === 'newbuy') buyForm();
+  else if (a === 'pastebuy') pasteForm();
+  else if (a === 'delbuy') { if (confirm('یہ بل حذف کریں؟')) deleteDoc(doc(db, 'ledger_purchases', id)); }
+  else if (a === 'vatpdf') { t.textContent = 'بن رہی ہے…'; await vatPdf(); t.textContent = 'PDF بنائیں / بھیجیں'; }
+  else if (a === 'savesettings') await saveSettings(t);
+  else if (a === 'editcust') custForm(customers.find(x => x.id === view));
+});
+document.addEventListener('input', ev => { if (ev.target.closest('#invform')) recalcInv(); });
+document.addEventListener('change', ev => {
+  if (ev.target.id !== 'ic') return;
+  const v = ev.target.value; $('#iw').classList.toggle('hide', v !== 'walk');
+  const c = customers.find(x => x.id === v), first = $('#lines .l-v');
+  if (c && first && !first.value) first.value = (c.vehicle || '').split(',')[0].trim();
+});
+
+
 let rmode = 'month', rmonth = today().slice(0,7);
 
-const LH = () => `<div class="lh"><img src="${CO.logo}" style="width:110px;height:110px;object-fit:contain"><h1>${CO.ar}</h1><div class="en">${CO.en}</div><div class="ct">${CO.addr}<br><span dir="ltr">${CO.tel}</span> · <span dir="ltr">${CO.phone}</span> · <span dir="ltr">${CO.email}</span><br><span dir="ltr">${CO.web}</span></div></div>`;
+const LH = (co = CO) => `<div class="lh"><img src="${co.logo}" style="width:110px;height:110px;object-fit:contain"><h1>${co.ar}</h1><div class="en">${co.en}</div><div class="ct">${co.addr}<br><span dir="ltr">${co.tel}</span> · <span dir="ltr">${co.phone}</span> · <span dir="ltr">${co.email}</span><br><span dir="ltr">${co.web}</span></div></div>`;
 
 function reportData() {
   const bal = balances();
